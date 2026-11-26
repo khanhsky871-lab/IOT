@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Bell } from 'lucide-react';
+import { Bell, LogOut, Loader2 } from 'lucide-react';
 
 const API_BASE = 'http://localhost:8080/api';
-const DISCONNECT_TIMEOUT_MS = 3000; // 
+const DISCONNECT_TIMEOUT_MS = 3000;
 // Giữ trạng thái dùng chung khi chuyển qua lại giữa các tab
 const espMonitor = {
   status: 'checking', // 'checking' | 'connected' | 'disconnected'
@@ -17,6 +17,18 @@ let pollTimer = null;
 
 function notifyListeners() {
   listeners.forEach((fn) => fn(espMonitor.status));
+}
+
+function resetEspMonitor() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  espMonitor.status = 'checking';
+  espMonitor.lastRecordKey = null;
+  espMonitor.lastChangeAt = Date.now();
+  espMonitor.hasSeenNewData = false;
+  espMonitor.lastToken = null;
 }
 
 async function checkEspConnection() {
@@ -68,7 +80,7 @@ async function checkEspConnection() {
         espMonitor.hasSeenNewData = true;
         espMonitor.status = 'connected';
       } else {
-        // Không có dữ liệu mới -> kiểm tra quá ~6s chưa
+        // Không có dữ liệu mới -> kiểm tra quá timeout chưa
         const elapsed = now - espMonitor.lastChangeAt;
         if (elapsed >= DISCONNECT_TIMEOUT_MS) {
           espMonitor.status = 'disconnected';
@@ -86,9 +98,10 @@ async function checkEspConnection() {
   notifyListeners();
 }
 
-export default function Topbar({ title, user }) {
+export default function Topbar({ title, user, onLogout }) {
   const [imgError, setImgError] = useState(false);
   const [espStatus, setEspStatus] = useState(espMonitor.status);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     listeners.add(setEspStatus);
@@ -102,16 +115,40 @@ export default function Topbar({ title, user }) {
       listeners.delete(setEspStatus);
       // Khi đăng xuất (không còn Topbar nào mount) thì dừng poll và reset
       if (listeners.size === 0 && pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-        espMonitor.status = 'checking';
-        espMonitor.lastRecordKey = null;
-        espMonitor.lastChangeAt = Date.now();
-        espMonitor.hasSeenNewData = false;
-        espMonitor.lastToken = null;
+        resetEspMonitor();
       }
     };
   }, []);
+
+  const handleLogoutClick = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+
+    const token = localStorage.getItem('token');
+    try {
+      if (token) {
+        await fetch(`${API_BASE}/auth/logout`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`
+          }
+        });
+      }
+    } catch (err) {
+      console.error('Lỗi gọi API đăng xuất:', err);
+    } finally {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      resetEspMonitor();
+      setLoggingOut(false);
+
+      if (typeof onLogout === 'function') {
+        onLogout();
+      } else {
+        window.location.reload();
+      }
+    }
+  };
 
   const currentUser = user || (() => {
     try {
@@ -154,7 +191,7 @@ export default function Topbar({ title, user }) {
   return (
     <header className="flex items-center justify-between pb-6 mb-2">
       <h2 className="text-2xl font-bold text-white tracking-wide">{title}</h2>
-      
+
       <div className="flex items-center gap-4">
         {/* Trạng thái ESP32 / MQTT */}
         <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${statusBadge.wrapper}`}>
@@ -189,6 +226,22 @@ export default function Topbar({ title, user }) {
             )}
           </div>
         </div>
+
+        {/* Nút Đăng xuất */}
+        <button
+          type="button"
+          onClick={handleLogoutClick}
+          disabled={loggingOut}
+          title="Đăng xuất"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 hover:text-rose-300 text-xs font-semibold transition cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+        >
+          {loggingOut ? (
+            <Loader2 size={15} className="animate-spin" />
+          ) : (
+            <LogOut size={15} />
+          )}
+          <span className="hidden md:inline">Đăng xuất</span>
+        </button>
       </div>
     </header>
   );

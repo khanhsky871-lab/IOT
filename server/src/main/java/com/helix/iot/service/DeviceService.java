@@ -29,6 +29,12 @@ public class DeviceService {
     @Value("${mqtt.topic.led2.set:esp32/led2/set}")
     private String led2SetTopic;
 
+    @Value("${mqtt.topic.led3.set:esp32/led3/set}")
+    private String led3SetTopic;
+
+    @Value("${mqtt.topic.led4.set:esp32/led4/set}")
+    private String led4SetTopic;
+
     private final DeviceRepository deviceRepository;
     private final UserRepository userRepository;
     private final ActionHistoryRepository actionHistoryRepository;
@@ -72,8 +78,14 @@ public class DeviceService {
                 .build();
         history = actionHistoryRepository.save(history);
 
-        // 2. Xác định Topic và đăng ký chờ ACK từ ESP32 trước khi publish
-        String targetTopic = (device.getId() == 1L) ? led1SetTopic : led2SetTopic;
+        // 2. Chọn topic theo deviceId (1 -> 4) và chờ ACK từ ESP32
+        String targetTopic;
+        if (device.getId() == 1L) targetTopic = led1SetTopic;
+        else if (device.getId() == 2L) targetTopic = led2SetTopic;
+        else if (device.getId() == 3L) targetTopic = led3SetTopic;
+        else if (device.getId() == 4L) targetTopic = led4SetTopic;
+        else throw new RuntimeException("Chưa cấu hình topic MQTT cho thiết bị ID: " + device.getId());
+
         CompletableFuture<String> ackFuture = mqttService.registerPendingAck(device.getId());
 
         boolean published = mqttService.publishCommand(targetTopic, payload);
@@ -162,7 +174,7 @@ public class DeviceService {
             if (h.getDevice().getDeviceName() != null) {
                 deviceName = h.getDevice().getDeviceName();
             } else {
-                deviceName = (h.getDevice().getId() == 2L) ? "Đèn 2" : "Đèn 1";
+                deviceName = "Đèn " + h.getDevice().getId();
             }
         }
 

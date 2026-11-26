@@ -5,12 +5,15 @@ import com.helix.iot.dto.LoginResponse;
 import com.helix.iot.entity.User;
 import com.helix.iot.repository.UserRepository;
 import com.helix.iot.security.JwtUtils;
+import com.helix.iot.security.TokenBlacklistService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -22,13 +25,16 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
     private final JwtUtils jwtUtils;
+    private final TokenBlacklistService tokenBlacklistService;
 
     public AuthController(AuthenticationManager authenticationManager,
                           UserRepository userRepository,
-                          JwtUtils jwtUtils) {
+                          JwtUtils jwtUtils,
+                          TokenBlacklistService tokenBlacklistService) {
         this.authenticationManager = authenticationManager;
         this.userRepository = userRepository;
         this.jwtUtils = jwtUtils;
+        this.tokenBlacklistService = tokenBlacklistService;
     }
 
     @PostMapping("/login")
@@ -70,4 +76,16 @@ public class AuthController {
                     .body(Map.of("message", "Tài khoản hoặc mật khẩu không chính xác!"));
         }
     }
+
+    @PostMapping("/logout")
+public ResponseEntity<?> logout(HttpServletRequest request) {
+    String authHeader = request.getHeader("Authorization");
+    if (authHeader != null && authHeader.startsWith("Bearer ")) {
+        String token = authHeader.substring(7);
+        tokenBlacklistService.blacklistToken(token, null);
+    }
+
+    SecurityContextHolder.clearContext();
+    return ResponseEntity.ok(Map.of("message", "Đăng xuất thành công!"));
+}
 }

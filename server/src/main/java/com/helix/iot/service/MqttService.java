@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class MqttService implements MqttCallback {
 
-    private static final long ESP_OFFLINE_TIMEOUT_MS = 3000;
+    private static final long ESP_OFFLINE_TIMEOUT_MS = 6000;
 
     @Value("${mqtt.broker.url}")
     private String brokerUrl;
@@ -38,14 +38,20 @@ public class MqttService implements MqttCallback {
     @Value("${mqtt.password}")
     private String password;
 
-    @Value("${mqtt.topic.sensor}")
+    @Value("${mqtt.topic.sensor:esp32/sensors}")
     private String sensorTopic;
 
-    @Value("${mqtt.topic.led1.status}")
+    @Value("${mqtt.topic.led1.status:esp32/led1/status}")
     private String led1StatusTopic;
 
-    @Value("${mqtt.topic.led2.status}")
+    @Value("${mqtt.topic.led2.status:esp32/led2/status}")
     private String led2StatusTopic;
+
+    @Value("${mqtt.topic.led3.status:esp32/led3/status}")
+    private String led3StatusTopic;
+
+    @Value("${mqtt.topic.led4.status:esp32/led4/status}")
+    private String led4StatusTopic;
 
     private MqttClient client;
     private final SensorService sensorService;
@@ -54,10 +60,7 @@ public class MqttService implements MqttCallback {
     private final SimpMessagingTemplate messagingTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    // Lưu các yêu cầu đang chờ ESP32 xác nhận theo deviceId
     private final ConcurrentHashMap<Long, CompletableFuture<String>> pendingAcks = new ConcurrentHashMap<>();
-
-    // Theo dõi thời điểm nhận dữ liệu cuối cùng từ ESP32
     private final long serverStartedAt = System.currentTimeMillis();
     private volatile long lastEspActivityAt = 0;
     private ScheduledExecutorService offlineMonitor;
@@ -108,12 +111,13 @@ public class MqttService implements MqttCallback {
             client.setCallback(this);
             client.connect(options);
 
-            // Subscribe các topic của ESP32
             client.subscribe(sensorTopic, 1);
             client.subscribe(led1StatusTopic, 1);
             client.subscribe(led2StatusTopic, 1);
+            client.subscribe(led3StatusTopic, 1);
+            client.subscribe(led4StatusTopic, 1);
 
-            System.out.println("✅ Đã kết nối MQTT Broker! Đang lắng nghe: " + sensorTopic + ", " + led1StatusTopic + ", " + led2StatusTopic);
+            System.out.println("✅ Đã kết nối MQTT Broker! Đang lắng nghe cảm biến và 4 đèn.");
         } catch (MqttException e) {
             System.err.println("⚠️ Không thể kết nối MQTT Broker (" + brokerUrl + "): " + e.getMessage());
         }
@@ -162,12 +166,14 @@ public class MqttService implements MqttCallback {
     public void messageArrived(String topic, MqttMessage message) {
         String payload = new String(message.getPayload());
 
-        // Ghi nhận thời điểm ESP32 còn hoạt động khi có tin nhắn từ các topic của ESP32
-        if (topic.equals(sensorTopic) || topic.equals(led1StatusTopic) || topic.equals(led2StatusTopic)) {
+        if (topic.equals(sensorTopic)
+                || topic.equals(led1StatusTopic)
+                || topic.equals(led2StatusTopic)
+                || topic.equals(led3StatusTopic)
+                || topic.equals(led4StatusTopic)) {
             lastEspActivityAt = System.currentTimeMillis();
         }
 
-        // 1. XỬ LÝ DỮ LIỆU CẢM BIẾN TỪ ESP32: {"temp": 25.4, "humidity": 60.0, "light": 720}
         if (topic.equals(sensorTopic)) {
             try {
                 JsonNode json = objectMapper.readTree(payload);
@@ -175,33 +181,32 @@ public class MqttService implements MqttCallback {
                              (json.has("temperature") ? json.get("temperature").asDouble() : null);
                 Double humid = json.has("humidity") ? json.get("humidity").asDouble() : null;
                 Double light = json.has("light") ? json.get("light").asDouble() : null;
+                Double wind = json.has("wind") ? json.get("wind").asDouble() : null;
 
-                // Lưu vào SQL Server (ID 1: Nhiệt độ, ID 2: Độ ẩm, ID 3: Ánh sáng)
                 sensorService.saveSensorReading(1L, temp);
                 sensorService.saveSensorReading(2L, humid);
                 sensorService.saveSensorReading(3L, light);
+                sensorService.saveSensorReading(4L, wind);
 
-                // Đẩy dữ liệu realtime qua WebSocket xuống React
                 Map<String, Object> realtimeData = new HashMap<>();
                 realtimeData.put("temperature", temp);
                 realtimeData.put("humidity", humid);
                 realtimeData.put("light", light);
+                realtimeData.put("wind", wind);
                 realtimeData.put("time", LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")));
 
                 messagingTemplate.convertAndSend("/topic/sensors", realtimeData);
             } catch (Exception e) {
                 System.err.println("❌ Lỗi phân tích JSON cảm biến: " + e.getMessage());
             }
-        }
-        // 2. XỬ LÝ PHẢN HỒI TRẠNG THÁI ĐÈN 1 TỪ ESP32 ("LED1 is ON" / "LED1 is OFF")
-        else if (topic.equals(led1StatusTopic)) {
-            boolean isOn = payload.toUpperCase().contains("ON");
-            updateDeviceAndHistoryStatus(1L, isOn ? "ON" : "OFF");
-        }
-        // 3. XỬ LÝ PHẢN HỒI TRẠNG THÁI ĐÈN 2 TỪ ESP32 ("LED2 is ON" / "LED2 is OFF")
-        else if (topic.equals(led2StatusTopic)) {
-            boolean isOn = payload.toUpperCase().contains("ON");
-            updateDeviceAndHistoryStatus(2L, isOn ? "ON" : "OFF");
+        } else if (topic.equals(led1StatusTopic)) {
+            updateDeviceAndHistoryStatus(1L, payload.toUpperCase().contains("ON") ? "ON" : "OFF");
+        } else if (topic.equals(led2StatusTopic)) {
+            updateDeviceAndHistoryStatus(2L, payload.toUpperCase().contains("ON") ? "ON" : "OFF");
+        } else if (topic.equals(led3StatusTopic)) {
+            updateDeviceAndHistoryStatus(3L, payload.toUpperCase().contains("ON") ? "ON" : "OFF");
+        } else if (topic.equals(led4StatusTopic)) {
+            updateDeviceAndHistoryStatus(4L, payload.toUpperCase().contains("ON") ? "ON" : "OFF");
         }
     }
 

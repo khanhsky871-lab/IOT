@@ -17,7 +17,7 @@ public class SensorController {
         this.sensorService = sensorService;
     }
 
-    // Lấy dữ liệu cảm biến cho DashboardView.jsx và SensorView.jsx (hỗ trợ tìm kiếm, lọc & sắp xếp)
+    // Lấy dữ liệu cảm biến 
     @GetMapping("/data")
     public ResponseEntity<List<SensorDataDTO>> getSensorData(
             @RequestParam(defaultValue = "100000") int limit,
