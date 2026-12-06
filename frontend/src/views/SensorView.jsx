@@ -4,10 +4,20 @@ import { Search, Copy, Check, ArrowUpDown } from 'lucide-react';
 
 const API_BASE = 'http://localhost:8080/api';
 
+const INITIAL_FILTERS = {
+  search: '',
+  searchTarget: 'All',
+  sortOrder: 'none'
+};
+
 export default function SensorView({ onLogout }) {
-  const [search, setSearch] = useState('');
-  const [searchTarget, setSearchTarget] = useState('All');
-  const [sortOrder, setSortOrder] = useState('none'); // 'none' | 'asc' | 'desc'
+  // State nháp trên form (chưa áp dụng cho đến khi nhấn Tìm kiếm)
+  const [draftSearch, setDraftSearch] = useState('');
+  const [draftSearchTarget, setDraftSearchTarget] = useState('All');
+  const [draftSortOrder, setDraftSortOrder] = useState('none');
+
+  // State bộ lọc đang áp dụng
+  const [appliedFilters, setAppliedFilters] = useState(INITIAL_FILTERS);
 
   // Phân trang & PageSize
   const [currentPage, setCurrentPage] = useState(1);
@@ -27,17 +37,27 @@ export default function SensorView({ onLogout }) {
     }, 1500);
   };
 
+  const handleSearchSubmit = (e) => {
+    e?.preventDefault();
+    setAppliedFilters({
+      search: draftSearch,
+      searchTarget: draftSearchTarget,
+      sortOrder: draftSortOrder
+    });
+    setCurrentPage(1);
+  };
+
   // Gọi API lấy dữ liệu cảm biến đã lọc & sắp xếp từ Backend
   const fetchSensorHistory = useCallback(async () => {
     try {
       const token = localStorage.getItem('token');
       const params = new URLSearchParams({
         limit: '5000',
-        searchTarget,
-        sortOrder
+        searchTarget: appliedFilters.searchTarget,
+        sortOrder: appliedFilters.sortOrder
       });
-      if (search.trim()) {
-        params.append('search', search.trim());
+      if (appliedFilters.search.trim()) {
+        params.append('search', appliedFilters.search.trim());
       }
 
       const res = await fetch(`${API_BASE}/sensors/data?${params.toString()}`, {
@@ -65,18 +85,12 @@ export default function SensorView({ onLogout }) {
     } catch (error) {
       console.error('Lỗi khi lấy dữ liệu cảm biến:', error);
     }
-  }, [search, searchTarget, sortOrder, onLogout]);
+  }, [appliedFilters, onLogout]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchSensorHistory();
-    }, 250);
-
+    fetchSensorHistory();
     const interval = setInterval(fetchSensorHistory, 2000);
-    return () => {
-      clearTimeout(timer);
-      clearInterval(interval);
-    };
+    return () => clearInterval(interval);
   }, [fetchSensorHistory]);
 
   // Phân trang theo pageSize trên dữ liệu đã được BE lọc & sắp xếp
@@ -89,7 +103,7 @@ export default function SensorView({ onLogout }) {
   const endRecord = Math.min(indexOfLastItem, sensorData.length);
 
   const getPlaceholder = () => {
-    switch (searchTarget) {
+    switch (draftSearchTarget) {
       case '°C':
         return 'Nhập giá trị nhiệt độ cần tìm (°C)...';
       case '%':
@@ -110,28 +124,25 @@ export default function SensorView({ onLogout }) {
       {/* Bảng dữ liệu cảm biến */}
       <div className="bg-[#0f172a] border border-[#1e293b] rounded-2xl p-4 flex-1 flex flex-col justify-between min-h-0 my-2">
         {/* Thanh tìm kiếm, chọn tiêu chí & Sắp xếp theo giá trị */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative w-80">
+        <form
+          onSubmit={handleSearchSubmit}
+          className="flex flex-wrap items-center justify-between gap-3 mb-3 shrink-0"
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-72">
               <Search className="absolute left-3 top-2.5 text-gray-500" size={15} />
               <input
                 type="text"
                 placeholder={getPlaceholder()}
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setCurrentPage(1);
-                }}
+                value={draftSearch}
+                onChange={(e) => setDraftSearch(e.target.value)}
                 className="w-full bg-[#0a0f1d] border border-[#1e293b] rounded-xl pl-9 pr-4 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
               />
             </div>
 
             <select
-              value={searchTarget}
-              onChange={(e) => {
-                setSearchTarget(e.target.value);
-                setCurrentPage(1);
-              }}
+              value={draftSearchTarget}
+              onChange={(e) => setDraftSearchTarget(e.target.value)}
               className="bg-[#0a0f1d] border border-[#1e293b] rounded-xl px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-blue-500"
             >
               <option value="All">All</option>
@@ -140,27 +151,30 @@ export default function SensorView({ onLogout }) {
               <option value="lx">lx</option>
               <option value="Time">Time</option>
             </select>
-          </div>
 
-          {/* Bộ chọn kiểu sắp xếp theo giá trị */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-gray-400 flex items-center gap-1">
-              <ArrowUpDown size={14} /> Sort Value:
-            </span>
-            <select
-              value={sortOrder}
-              onChange={(e) => {
-                setSortOrder(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="bg-[#0a0f1d] border border-[#1e293b] rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-gray-400 flex items-center gap-1">
+                <ArrowUpDown size={14} /> Sort:
+              </span>
+              <select
+                value={draftSortOrder}
+                onChange={(e) => setDraftSortOrder(e.target.value)}
+                className="bg-[#0a0f1d] border border-[#1e293b] rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+              >
+                <option value="none">Mặc định</option>
+                <option value="asc">Tăng dần (Low to High)</option>
+                <option value="desc">Giảm dần (High to Low)</option>
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shadow"
             >
-              <option value="none">Mặc định</option>
-              <option value="asc">Tăng dần (Low to High)</option>
-              <option value="desc">Giảm dần (High to Low)</option>
-            </select>
+              <Search size={14} /> Tìm kiếm
+            </button>
           </div>
-        </div>
+        </form>
 
         {/* Bảng dữ liệu */}
         <div className="overflow-x-auto flex-1 min-h-0">
@@ -199,6 +213,7 @@ export default function SensorView({ onLogout }) {
                       <div className="inline-flex items-center gap-2">
                         <span>{row.time}</span>
                         <button
+                          type="button"
                           onClick={() => handleCopy(row.time, rowKey)}
                           title="Copy time"
                           className="p-1 hover:bg-[#1e293b] rounded text-gray-400 hover:text-white transition cursor-pointer"
@@ -248,6 +263,7 @@ export default function SensorView({ onLogout }) {
 
           <div className="flex items-center gap-1.5">
             <button
+              type="button"
               disabled={currentPage === 1}
               onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
               className="px-2.5 py-1 rounded hover:bg-[#1e293b] hover:text-white disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
@@ -257,6 +273,7 @@ export default function SensorView({ onLogout }) {
 
             {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => i + 1).map((pageNum) => (
               <button
+                type="button"
                 key={pageNum}
                 onClick={() => setCurrentPage(pageNum)}
                 className={`w-6 h-6 flex items-center justify-center rounded-md transition font-medium ${
@@ -270,6 +287,7 @@ export default function SensorView({ onLogout }) {
             ))}
 
             <button
+              type="button"
               disabled={currentPage === totalPages}
               onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
               className="px-2.5 py-1 rounded hover:bg-[#1e293b] hover:text-white disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"

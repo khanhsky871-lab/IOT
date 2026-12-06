@@ -4,11 +4,22 @@ import { Search, Download, Copy, Check } from 'lucide-react';
 
 const API_BASE = 'http://localhost:8080/api';
 
+const INITIAL_FILTERS = {
+  search: '',
+  deviceId: 'All',
+  action: 'All',
+  status: 'All'
+};
+
 export default function HistoryView({ onLogout }) {
-  const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState('All');
-  const [selectedAction, setSelectedAction] = useState('All');
-  const [selectedStatus, setSelectedStatus] = useState('All');
+  // State nháp trên form (chưa áp dụng cho đến khi nhấn Tìm kiếm)
+  const [draftSearch, setDraftSearch] = useState('');
+  const [draftId, setDraftId] = useState('All');
+  const [draftAction, setDraftAction] = useState('All');
+  const [draftStatus, setDraftStatus] = useState('All');
+
+  // State bộ lọc đang áp dụng
+  const [appliedFilters, setAppliedFilters] = useState(INITIAL_FILTERS);
 
   // Phân trang & PageSize
   const [currentPage, setCurrentPage] = useState(1);
@@ -24,18 +35,29 @@ export default function HistoryView({ onLogout }) {
     setTimeout(() => setCopiedKey(null), 1500);
   };
 
+  const handleSearchSubmit = (e) => {
+    e?.preventDefault();
+    setAppliedFilters({
+      search: draftSearch,
+      deviceId: draftId,
+      action: draftAction,
+      status: draftStatus
+    });
+    setCurrentPage(1);
+  };
+
   // Gọi API lấy lịch sử đã lọc từ Backend (có kèm Token bảo mật)
   const fetchHistory = useCallback(async () => {
     try {
       const token = localStorage.getItem('token');
       const params = new URLSearchParams({
         limit: '500',
-        deviceId: selectedId,
-        action: selectedAction,
-        status: selectedStatus
+        deviceId: appliedFilters.deviceId,
+        action: appliedFilters.action,
+        status: appliedFilters.status
       });
-      if (search.trim()) {
-        params.append('search', search.trim());
+      if (appliedFilters.search.trim()) {
+        params.append('search', appliedFilters.search.trim());
       }
 
       const res = await fetch(`${API_BASE}/devices/history?${params.toString()}`, {
@@ -69,18 +91,12 @@ export default function HistoryView({ onLogout }) {
     } catch (err) {
       console.error('Lỗi khi tải lịch sử thiết bị:', err);
     }
-  }, [search, selectedId, selectedAction, selectedStatus, onLogout]);
+  }, [appliedFilters, onLogout]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchHistory();
-    }, 250);
-
+    fetchHistory();
     const interval = setInterval(fetchHistory, 3000);
-    return () => {
-      clearTimeout(timer);
-      clearInterval(interval);
-    };
+    return () => clearInterval(interval);
   }, [fetchHistory]);
 
   // Phân trang trên dữ liệu đã được BE lọc
@@ -115,42 +131,35 @@ export default function HistoryView({ onLogout }) {
       <div className="bg-[#0f172a] border border-[#1e293b] rounded-2xl p-4 flex-1 flex flex-col justify-between min-h-0 my-2">
         {/* Thanh tìm kiếm, bộ lọc và nút Export */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative w-72">
+          <form onSubmit={handleSearchSubmit} className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-64">
               <Search className="absolute left-3 top-2.5 text-gray-500" size={15} />
               <input
                 type="text"
                 placeholder="Search by time or device name..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setCurrentPage(1);
-                }}
+                value={draftSearch}
+                onChange={(e) => setDraftSearch(e.target.value)}
                 className="w-full bg-[#0a0f1d] border border-[#1e293b] rounded-xl pl-9 pr-4 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
               />
             </div>
 
             {/* Lọc theo Device ID */}
             <select
-              value={selectedId}
-              onChange={(e) => {
-                setSelectedId(e.target.value);
-                setCurrentPage(1);
-              }}
+              value={draftId}
+              onChange={(e) => setDraftId(e.target.value)}
               className="bg-[#0a0f1d] border border-[#1e293b] rounded-xl px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-blue-500"
             >
               <option value="All">ID: All</option>
               <option value="1">ID: 1</option>
               <option value="2">ID: 2</option>
+              <option value="3">ID: 3</option>
+              <option value="4">ID: 4</option>
             </select>
 
             {/* Lọc theo Action */}
             <select
-              value={selectedAction}
-              onChange={(e) => {
-                setSelectedAction(e.target.value);
-                setCurrentPage(1);
-              }}
+              value={draftAction}
+              onChange={(e) => setDraftAction(e.target.value)}
               className="bg-[#0a0f1d] border border-[#1e293b] rounded-xl px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-blue-500"
             >
               <option value="All">Action: All</option>
@@ -160,20 +169,25 @@ export default function HistoryView({ onLogout }) {
 
             {/* Lọc theo Status */}
             <select
-              value={selectedStatus}
-              onChange={(e) => {
-                setSelectedStatus(e.target.value);
-                setCurrentPage(1);
-              }}
+              value={draftStatus}
+              onChange={(e) => setDraftStatus(e.target.value)}
               className="bg-[#0a0f1d] border border-[#1e293b] rounded-xl px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-blue-500"
             >
               <option value="All">Status: All</option>
               <option value="SUCCESS">SUCCESS</option>
               <option value="FAIL">FAIL</option>
             </select>
-          </div>
+
+            <button
+              type="submit"
+              className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shadow"
+            >
+              <Search size={14} /> Tìm kiếm
+            </button>
+          </form>
 
           <button
+            type="button"
             onClick={handleExportCSV}
             className="flex items-center gap-2 bg-[#1e293b] hover:bg-blue-600 text-gray-300 hover:text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shadow"
           >
@@ -222,6 +236,7 @@ export default function HistoryView({ onLogout }) {
                     <div className="inline-flex items-center gap-2">
                       <span>{row.time}</span>
                       <button
+                        type="button"
                         onClick={() => handleCopy(row.time, row.key)}
                         title="Copy time"
                         className="p-1 hover:bg-[#1e293b] rounded text-gray-400 hover:text-white transition cursor-pointer"
@@ -270,6 +285,7 @@ export default function HistoryView({ onLogout }) {
 
           <div className="flex items-center gap-1.5">
             <button
+              type="button"
               disabled={currentPage === 1}
               onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
               className="px-2.5 py-1 rounded hover:bg-[#1e293b] hover:text-white disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
@@ -279,6 +295,7 @@ export default function HistoryView({ onLogout }) {
 
             {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => i + 1).map((pageNum) => (
               <button
+                type="button"
                 key={pageNum}
                 onClick={() => setCurrentPage(pageNum)}
                 className={`w-6 h-6 flex items-center justify-center rounded-md transition font-medium ${
@@ -292,6 +309,7 @@ export default function HistoryView({ onLogout }) {
             ))}
 
             <button
+              type="button"
               disabled={currentPage === totalPages}
               onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
               className="px-2.5 py-1 rounded hover:bg-[#1e293b] hover:text-white disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"

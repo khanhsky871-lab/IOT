@@ -272,7 +272,7 @@ export default function DashboardView({ user, onLogout }) {
         <Topbar title="Dashboard" user={user} />
       </div>
 
-      {/* 1. BÊN TRÊN: 4 BIỂU ĐỒ REALTIME DẠNG 2x2 TỰ ĐỘNG CO GIÃN VỪA 1 TRANG */}
+      {/*  4 BIỂU ĐỒ REALTIME  */}
       <div className="grid grid-cols-1 md:grid-cols-2 md:grid-rows-2 gap-2.5 flex-1 min-h-0">
         {SENSOR_CONFIGS.map((sensor) => {
           const points = getChartPoints(sensor.key, sensor.maxVal);
