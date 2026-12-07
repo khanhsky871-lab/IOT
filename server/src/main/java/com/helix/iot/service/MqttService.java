@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class MqttService implements MqttCallback {
 
-    private static final long ESP_OFFLINE_TIMEOUT_MS = 6000;
+    private static final long ESP_OFFLINE_TIMEOUT_MS = 2000;
 
     @Value("${mqtt.broker.url}")
     private String brokerUrl;
